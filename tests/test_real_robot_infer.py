@@ -99,6 +99,34 @@ class RealRobotObservationTest(unittest.TestCase):
         self.assertTrue(torch.isfinite(action).all())
         np.testing.assert_array_equal(action.cpu().numpy()[~layout.action_mask], 0.0)
 
+    def test_triangle_plane_rigidity_uses_one_vertex_per_physical_joint(self):
+        layout = TrackerLayout.from_files(
+            str(ROOT / "config/tracker_maps/vive_serial_map.json"),
+            str(ROOT / "config/tracker_maps/robot_def.json"),
+        )
+        joints = {
+            "node_1": [1, 0, 0],
+            "node_5": [-1, 0, 0],
+            "node_2": [0, 1, 0],
+            "node_6": [0, -1, 0],
+            "node_3": [0, 0, 1],
+            "node_4": [0, 0, -1],
+        }
+        positions = np.array([joints[name.split("_tri_", 1)[0]] for name in layout.node_names])
+        builder = RealRobotObservationBuilder(layout, False, 1.0)
+
+        initial = builder.build(positions, 0.0)
+        self.assertAlmostEqual(initial.rigidity.item(), 1.0)
+        self.assertAlmostEqual(builder.initial_rigidity, 1.0)
+        self.assertEqual(initial.x.shape, (12, 6))
+        np.testing.assert_array_equal(initial.edge_index.numpy(), layout.edge_index)
+        np.testing.assert_array_equal(initial.action_mask.numpy(), layout.action_mask)
+
+        moved = builder.build(positions + [1, 2, 3], 0.2)
+        self.assertAlmostEqual(moved.rigidity.item(), 1.0)
+        flattened = builder.build(positions * [1, 1, 0], 0.4)
+        self.assertAlmostEqual(flattened.rigidity.item(), 0.0)
+
     def test_pose_filter_smooths_direct_positions_and_supports_passthrough(self):
         for alpha in (0.25, 1.0):
             with self.subTest(alpha=alpha):

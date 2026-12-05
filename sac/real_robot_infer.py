@@ -1420,28 +1420,42 @@ class RealRobotObservationBuilder:
         self.previous_time: float | None = None
         self.filtered_velocity: np.ndarray | None = None
         self.initial_rigidity = initial_rigidity
+        self._rigidity_node_indices = np.arange(len(layout.node_names))
+        self._rigidity_edge_index = layout.edge_index
+        if layout.requires_orientations:
+            # Triangle-plane reconstruction copies each joint to all its policy nodes.
+            # Use one vertex per joint for rigidity, as the realistic simulator does.
+            logical_names = [layout._abstract_node_name(name) for name in layout.node_names]
+            _, self._rigidity_node_indices, control_to_joint = np.unique(
+                logical_names, return_index=True, return_inverse=True
+            )
+            joint_edges = control_to_joint[layout.edge_index]
+            self._rigidity_edge_index = joint_edges[:, joint_edges[0] != joint_edges[1]]
 
     def _critical_rigidity(self, positions: np.ndarray) -> float:
-        return _critical_rigidity(positions, self.layout.edge_index)
+        return _critical_rigidity(
+            positions[self._rigidity_node_indices], self._rigidity_edge_index
+        )
 
     def build(self, positions: np.ndarray, timestamp: float) -> Data:
         positions = np.asarray(positions, dtype=np.float64)
         expected = (len(self.layout.node_names), 3)
         if positions.shape != expected or not np.isfinite(positions).all():
             raise ValueError(f"Expected finite tracker positions with shape {expected}")
+        rigidity = self._critical_rigidity(positions)
         if self.initial_bbox_dimensions is None:
             dimensions = np.ptp(positions, axis=0)
             if np.any(dimensions <= 1e-8):
                 raise ValueError(f"Initial bounding-box dimensions must be nonzero; got {dimensions.tolist()}")
             self.initial_bbox_dimensions = dimensions
-            self.initial_rigidity = max(self._critical_rigidity(positions), 1e-8)
+            self.initial_rigidity = max(rigidity, 1e-8)
         elif np.any(self.initial_bbox_dimensions <= 1e-8):
             raise ValueError(
                 "Preset initial bounding-box dimensions must all be nonzero; "
                 f"got {self.initial_bbox_dimensions.tolist()}"
             )
         if self.initial_rigidity is None:
-            self.initial_rigidity = max(self._critical_rigidity(positions), 1e-8)
+            self.initial_rigidity = max(rigidity, 1e-8)
 
         velocity = np.zeros_like(positions)
         if self.previous_positions is not None and self.previous_time is not None:
@@ -1468,7 +1482,7 @@ class RealRobotObservationBuilder:
             edge_index=torch.from_numpy(self.layout.edge_index.copy()).long(),
             action_mask=torch.from_numpy(self.layout.action_mask.copy()).bool(),
             rigidity=torch.tensor(
-                [self._critical_rigidity(positions) / self.initial_rigidity],
+                [rigidity / self.initial_rigidity],
                 dtype=torch.float32,
             ),
         )
