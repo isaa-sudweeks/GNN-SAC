@@ -47,6 +47,7 @@ class TriangleGraphDefinition:
     edges: tuple[tuple[str, str, str], ...]
     actuator_edges: tuple[tuple[str, str], ...]
     serial_node_order: tuple[str, ...] | None
+    reversed_command_nodes: frozenset[str]
 
 
 def resolve_triangle_graph_definition(value: Mapping[str, object]) -> TriangleGraphDefinition:
@@ -165,6 +166,30 @@ def resolve_triangle_graph_definition(value: Mapping[str, object]) -> TriangleGr
                 roller_by_occurrence.items(), key=lambda item: item[1][0]
             )
         )
+    configured_order = value.get("serial_node_order")
+    if configured_order is not None:
+        active = set(control_names) - set(passive_controls)
+        if (
+            not isinstance(configured_order, list)
+            or not all(isinstance(node, str) for node in configured_order)
+            or len(configured_order) != len(active)
+            or set(configured_order) != active
+        ):
+            raise ValueError("serial_node_order must contain every actuated control node exactly once")
+        serial_order = tuple(configured_order)
+
+    node_by_roller = {
+        roller_id: by_occurrence[occurrence]
+        for occurrence, (_, roller_id) in roller_by_occurrence.items()
+    }
+    reversed_rollers = value.get("reversed_rollers", [])
+    if (
+        not isinstance(reversed_rollers, list)
+        or not all(isinstance(roller_id, str) and roller_id in node_by_roller
+                   for roller_id in reversed_rollers)
+        or len(set(reversed_rollers)) != len(reversed_rollers)
+    ):
+        raise ValueError("reversed_rollers must list unique roller IDs from the definition")
     raw = json.loads(json.dumps(value))
     return TriangleGraphDefinition(
         raw=raw,
@@ -187,6 +212,7 @@ def resolve_triangle_graph_definition(value: Mapping[str, object]) -> TriangleGr
         edges=tuple(edges),
         actuator_edges=tuple(actuator_edges),
         serial_node_order=serial_order,
+        reversed_command_nodes=frozenset(node_by_roller[roller_id] for roller_id in reversed_rollers),
     )
 
 

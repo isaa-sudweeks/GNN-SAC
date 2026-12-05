@@ -81,6 +81,7 @@ class SerialVelocityCommandFormatter:
         *,
         max_velocity_ticks_per_second: int,
         duration_seconds: float,
+        reversed_command_nodes: frozenset[str] = frozenset(),
     ):
         self.graph_node_names = tuple(str(name) for name in graph_node_names)
         if action_mask is None:
@@ -106,6 +107,11 @@ class SerialVelocityCommandFormatter:
         self._graph_index = {
             name: index for index, name in enumerate(self.graph_node_names)
         }
+        if not reversed_command_nodes.issubset(self.command_node_names):
+            raise ValueError("Reversed command nodes must be actuated")
+        self._serial_polarity = tuple(
+            -1 if name in reversed_command_nodes else 1 for name in self.serial_node_order
+        )
         self.max_velocity_ticks_per_second = int(max_velocity_ticks_per_second)
         self.duration_seconds = float(duration_seconds)
         if self.max_velocity_ticks_per_second <= 0:
@@ -126,7 +132,10 @@ class SerialVelocityCommandFormatter:
             raise ValueError("Serial velocity commands must be finite")
         limit = self.max_velocity_ticks_per_second
         ticks = np.rint(np.clip(normalized, -1.0, 1.0) * limit).astype(np.int64)
-        ordered = [int(ticks[self._graph_index[name]]) for name in self.serial_node_order]
+        ordered = [
+            int(ticks[self._graph_index[name]]) * polarity
+            for name, polarity in zip(self.serial_node_order, self._serial_polarity)
+        ]
         duration = f"{self.duration_seconds:g}"
         return f"VEL_DUR:{','.join(str(value) for value in ordered)}:{duration}"
 
@@ -539,6 +548,7 @@ class TrackerLayout:
     graph_definition_sha256: str | None = None
     routed_actuator_edges: tuple[tuple[str, str], ...] | None = None
     edge_direction: np.ndarray | None = None
+    reversed_command_nodes: frozenset[str] = frozenset()
 
     @staticmethod
     def _expand_triangle_definition(layout: Mapping[str, object]) -> dict:
@@ -786,14 +796,6 @@ class TrackerLayout:
             }
 
         expanded = dict(layout)
-        serial_node_order = None
-        if roller_by_occurrence:
-            serial_node_order = [
-                control_node_by_occurrence[occurrence]
-                for occurrence, _ in sorted(
-                    roller_by_occurrence.items(), key=lambda item: item[1][0]
-                )
-            ]
         expanded.update(
             tracker_assignment="triangle_planes",
             node_names=control_node_names,
@@ -803,12 +805,10 @@ class TrackerLayout:
             edges=edges,
             tracker_mounts=tracker_mounts,
         )
-        if serial_node_order is not None:
-            expanded["serial_node_order"] = serial_node_order
+        if shared.serial_node_order is not None:
+            expanded["serial_node_order"] = shared.serial_node_order
         if tuple(control_node_names) != shared.control_node_names:
             raise RuntimeError("Tracker and shared graph expansion produced different node order")
-        if tuple(serial_node_order or ()) != tuple(shared.serial_node_order or ()):
-            raise RuntimeError("Tracker and shared graph expansion produced different roller order")
         return expanded
 
     @classmethod
@@ -902,6 +902,9 @@ class TrackerLayout:
             tracker_mounts=tracker_mounts,
             plane_parallel_tolerance=plane_parallel_tolerance,
             serial_node_order=serial_node_order,
+            reversed_command_nodes=(
+                shared_graph.reversed_command_nodes if shared_graph is not None else frozenset()
+            ),
             graph_definition=(shared_graph.raw if shared_graph is not None else None),
             graph_definition_sha256=(shared_graph.sha256 if shared_graph is not None else None),
             routed_actuator_edges=(
@@ -1970,6 +1973,7 @@ def run_real_robot_inference(cfg, source: TrackerSource | None = None) -> None:
         configured_order,
         max_velocity_ticks_per_second=int(cfg.serial_max_velocity_ticks_per_second),
         duration_seconds=float(cfg.serial_command_duration_s),
+        reversed_command_nodes=layout.reversed_command_nodes,
     )
     checkpoint = resolve_checkpoint(str(cfg.model), cfg)
     agent = GNNSAC(cfg)

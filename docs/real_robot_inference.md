@@ -181,7 +181,9 @@ When the physical layout is not a registered `mujoco-truss-gen` preset, define t
 
 The `trackers` object maps the logical node carrying a physical puck to that puck's stable ID from `serial_to_tracker_id`. Two entries on one triangle mean two physical pucks contribute independent estimates of the same rigid triangle plane. If the serial map uses logical node names as its tracker IDs, the shorter `"tracker_nodes": ["node_1", "node_2"]` form is equivalent. A single `"tracker": "node_1"` is also accepted. `tracker_calibration` is optional and defaults to local normal `[0,0,1]` with zero offset; add one entry per puck when its mount differs.
 
-The `rollers` object maps each actuated node occurrence on that triangle to its physical roller number. Store numbers as decimal strings so identifiers such as `"02"` retain their leading zero. A triangle's passive node is omitted because it is masked. Once any `rollers` object is present, every actuated occurrence across the definition must have one, and roller numbers must be unique. The generated transmitter command order is ascending numeric roller number. Because the mapping is triangle-local, two copies of the same logical node may use different roller numbers.
+The `rollers` object maps each actuated node occurrence on that triangle to its physical roller number. Store numbers as decimal strings so identifiers such as `"02"` retain their leading zero. A triangle's passive node is omitted because it is masked. Once any `rollers` object is present, every actuated occurrence across the definition must have one, and roller numbers must be unique. The default transmitter command order is ascending numeric roller number. Because the mapping is triangle-local, two copies of the same logical node may use different roller numbers.
+
+Set the top-level `serial_node_order` to list every actuated control node in the transmitter's slot order when the physical roller numbers differ from that order. List roller IDs in `reversed_rollers` when a roller needs the opposite firmware sign to match the simulator. The polarity follows the roller when the slot order changes.
 
 The generator intentionally matches `mujoco-truss-gen`:
 
@@ -231,7 +233,7 @@ Do not also set `tracker_layout_file`. The checkpoint architecture and enabled g
 
 ### Full v4 policy on the six-Vive robot
 
-Use the physical layout in `robot_def.json`, including its passive nodes and roller order. Signed edge directions follow the MuJoCo triangle routing convention. The physical layout and the training preset place passive nodes differently, so policy performance on the hardware layout still needs evaluation. Inference preserves the sign of each action when converting it to firmware ticks.
+Use the physical layout in `robot_def.json`, including its passive nodes, calibrated serial slot order, and roller polarity. Signed edge directions follow the MuJoCo triangle routing convention. The physical layout and the training preset place passive nodes differently, so policy performance on the hardware layout still needs evaluation.
 
 Run a short print-mode check with a v4 checkpoint and the training feature flags.
 
@@ -254,8 +256,8 @@ Both edge-extension reward arms use the same inference settings. Select a checkp
 
 Use the interactive routing calibration before policy inference. It needs the
 triangle definition with roller numbers and the USB transmitter. The command
-uses the same firmware slot order as inference, sorted by numeric roller ID by
-default. If inference overrides `serial_node_order`, pass the same ordered
+uses the same firmware slot order and roller polarity as inference.
+If inference overrides `serial_node_order`, pass the same ordered
 control-node names to `--serial-node-order`.
 
 ```bash
@@ -272,8 +274,9 @@ uv run python scripts/calibrate_truss_routing.py --ticks "${routing_ticks}" \
   --port /dev/ttyUSB0 --output outputs/truss-routing.json
 ```
 
-Each Enter sends a five-second positive command to one roller, with zero
-velocity in all other slots. Watch the side of the moving roller that faces its
+Each Enter sends a five-second positive action to one roller, with zero
+velocity in all other slots. The firmware tick sign follows the configured
+roller polarity. Watch the side of the moving roller that faces its
 triangle's passive node. Enter `out` if the tube feeds away from the roller or
 `in` if it feeds toward the roller. If a different roller moved, include its
 physical ID, for example `out 03`, and report the direction on that roller's
@@ -296,7 +299,7 @@ Each control cycle prints the exact newline-delimited command expected by the Ar
 VEL_DUR:0,500,-300:0.2
 ```
 
-Each normalized policy action is clipped to `[-1, 1]`, multiplied directly by the firmware limit of 1800 ticks/second, and rounded to an integer. The simulation-side `speed` conversion is not applied to serial commands. Passive tracked nodes remain policy context but are omitted from the transmitter fields. `serial_node_order` controls the transmitter channel order. When it is null, a triangle graph uses ascending `rollers` order; definitions without roller metadata and presets use actuated graph order. An explicit `serial_node_order` override still takes precedence.
+Each normalized policy action is clipped to `[-1, 1]`, multiplied by the firmware limit of 1800 ticks/second, and rounded to an integer. The tick sign is flipped for each configured reversed roller. The simulation-side `speed` conversion is not applied to serial commands. Passive tracked nodes remain policy context but are omitted from the transmitter fields. The inference `serial_node_order` override takes precedence over the order in the robot definition. Without either setting, a triangle graph uses ascending `rollers` order and a graph without roller metadata uses actuated graph order.
 
 `command_transport=print` remains the default. Pressing `Ctrl-C` prints one immediate zero-duration velocity command containing a zero for every configured transmitter channel, for example `VEL_DUR:0,0,0:0`, before the tracker source closes.
 

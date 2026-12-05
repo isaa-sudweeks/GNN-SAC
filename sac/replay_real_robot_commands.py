@@ -353,6 +353,8 @@ def _command_action(
             f"Command has {len(command.ticks)} channels but graph expects {len(serial_order)}"
         )
     by_name = dict(zip(serial_order, command.ticks))
+    for name in graph.reversed_command_nodes:
+        by_name[name] = -by_name[name]
     return np.asarray(
         [[float(by_name.get(name, 0)) / float(limit)] for name in graph.control_node_names],
         dtype=np.float32,

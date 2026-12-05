@@ -164,6 +164,7 @@ def main() -> int:
             order,
             max_velocity_ticks_per_second=MAX_TICKS,
             duration_seconds=PULSE_SECONDS,
+            reversed_command_nodes=graph.reversed_command_nodes,
         )
         commands = [
             formatter.velocity_command(row)
@@ -204,6 +205,7 @@ def main() -> int:
                         "robot_definition_sha256": graph.sha256,
                         "pulse_seconds": PULSE_SECONDS,
                         "velocity_ticks_per_second": args.ticks,
+                        "firmware_commands": commands,
                         "tube_rows": graph.actuator_edges,
                         "serial_columns": [asdict(roller) for roller in rollers],
                         "observed_matrix": build_matrix(len(graph.actuator_edges), observations),
