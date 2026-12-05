@@ -29,6 +29,11 @@
         "rollers": {"node_4": "01", "node_6": "06"}
       }
     ],
+    "serial_node_order": [
+      "node_4", "node_4_tri_triangle_4", "node_1", "node_3",
+      "node_6", "node_6_tri_triangle_4", "node_5", "node_5_tri_triangle_3"
+    ],
+    "reversed_rollers": ["01", "03", "04", "07"],
     "tracker_calibration": {
       "B11": {
         "local_plane_normal": [0, 0, -1],

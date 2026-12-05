@@ -9,7 +9,9 @@ from unittest.mock import patch
 import numpy as np
 
 from scripts import calibrate_truss_routing as calibration
-from replay_real_robot_commands import _build_environment
+from real_robot_infer import SerialVelocityCommandFormatter, TrackerLayout
+from replay_real_robot_commands import _build_environment, _command_action
+from sim_to_real_io import parse_firmware_command
 from tests.test_gnn_mujoco_truss_gen_smoke import graph_test_cfg
 
 
@@ -22,7 +24,7 @@ class RoutingCalibrationTest(unittest.TestCase):
 
     def test_expected_matrix_uses_simulator_tube_order_and_firmware_roller_order(self):
         self.assertEqual([roller.roller_id for roller in self.rollers],
-                         [f"{number:02}" for number in range(1, 9)])
+                         ["02", "01", "03", "04", "05", "06", "07", "08"])
         expected = calibration.build_matrix(
             len(self.graph.actuator_edges),
             [(roller, roller.expected_sign) for roller in self.rollers],
@@ -52,8 +54,26 @@ class RoutingCalibrationTest(unittest.TestCase):
         self.assertEqual(len(messages), 8)
         for slot, message in enumerate(messages):
             ticks = ["0"] * 8
-            ticks[slot] = "90"
+            ticks[slot] = "-90" if slot in (1, 2, 3, 6) else "90"
             self.assertEqual(message, f"VEL_DUR:{','.join(ticks)}:5")
+
+    def test_inference_and_replay_round_trip_the_hardware_calibration(self):
+        tracker_maps = calibration.ROOT / "config/tracker_maps"
+        layout = TrackerLayout.from_files(
+            str(tracker_maps / "vive_serial_map.json"), str(tracker_maps / "robot_def.json")
+        )
+        formatter = SerialVelocityCommandFormatter(
+            layout.node_names, layout.action_mask, layout.serial_node_order,
+            max_velocity_ticks_per_second=100,
+            duration_seconds=5,
+            reversed_command_nodes=layout.reversed_command_nodes,
+        )
+        action = np.zeros(len(layout.node_names))
+        for roller in self.rollers:
+            action[layout.node_names.index(roller.control_node)] = 0.2
+        command = parse_firmware_command(formatter.velocity_command(action))
+        self.assertEqual(command.ticks, (20, -20, -20, -20, 20, 20, -20, 20))
+        np.testing.assert_allclose(_command_action(command, self.graph, 100)[:, 0], action)
 
     def test_live_session_records_actual_roller_and_preserves_unmeasured_columns(self):
         answers = ["", "out 03", "s", "", "?", "q"]
@@ -77,7 +97,7 @@ class RoutingCalibrationTest(unittest.TestCase):
                 self.assertEqual(sleep.call_count, 2)
                 self.assertEqual(
                     [call.args[0] for call in transport.send.call_args_list],
-                    ["VEL_DUR:90,0,0,0,0,0,0,0:5", "VEL_DUR:0,0,90,0,0,0,0,0:5"],
+                    ["VEL_DUR:90,0,0,0,0,0,0,0:5", "VEL_DUR:0,0,-90,0,0,0,0,0:5"],
                 )
                 self.assertIn("Routing mismatches: 1.", stdout.getvalue())
             result = json.loads(output.read_text())

@@ -60,8 +60,10 @@ python sac/replay_real_robot_commands.py \
 ```
 
 The replay aborts if the graph hash, controller nodes, passive mask, tube/connector
-edges, routed actuator endpoints, or serial order differs. It applies the transmitted
-integer ticks, not the unquantized policy action. A plain file containing one
+edges, or routed actuator endpoints differ, or if the serial order is invalid.
+Replay converts transmitted integer ticks back to simulator actions using the
+robot definition's roller polarity. Use the robot definition from the time of
+the recording. A plain file containing one
 `VEL_DUR:<ticks>:<duration>` line per command is also accepted.
 
 For recorded JSONL sessions, the recorded velocity limit and transmitter node order
