@@ -250,6 +250,44 @@ uv run python sac/real_robot_infer.py \
 
 Both edge-extension reward arms use the same inference settings. Select a checkpoint from the penalty arm to test the policy trained with that reward.
 
+## Check physical tube routing
+
+Use the interactive routing calibration before policy inference. It needs the
+triangle definition with roller numbers and the USB transmitter. The command
+uses the same firmware slot order as inference, sorted by numeric roller ID by
+default. If inference overrides `serial_node_order`, pass the same ordered
+control-node names to `--serial-node-order`.
+
+```bash
+uv run python scripts/calibrate_truss_routing.py --ticks 100
+```
+
+The command above previews the roller labels and firmware commands. For a live
+run, set `routing_ticks` to a positive speed in ticks per second appropriate for
+five seconds of travel on the rig. Pass the transmitter port and a new results
+path.
+
+```bash
+uv run python scripts/calibrate_truss_routing.py --ticks "${routing_ticks}" \
+  --port /dev/ttyUSB0 --output outputs/truss-routing.json
+```
+
+Each Enter sends a five-second positive command to one roller, with zero
+velocity in all other slots. Watch the side of the moving roller that faces its
+triangle's passive node. Enter `out` if the tube feeds away from the roller or
+`in` if it feeds toward the roller. If a different roller moved, include its
+physical ID, for example `out 03`, and report the direction on that roller's
+passive-node side. Enter `0` for no movement or `?` if the result is unclear or
+several rollers moved. Before a pulse, `s` skips the channel and `q` saves and
+finishes. Ctrl-C or a serial error ends the run with a best-effort zero command
+and saves the completed observations.
+
+The JSON compares the observed and expected signed matrices. Rows follow the
+simulator's routed tube order and columns follow firmware slot order. A positive
+entry means tube out and a negative entry means tube in. Each measured column
+records one observed tube and assigns zero to the remaining rows. An unmeasured
+column contains `null`. Use `--robot-def` to check another triangle layout.
+
 ## Transmitter command output and emergency stop
 
 Each control cycle prints the exact newline-delimited command expected by the Arduino USB transmitter:
