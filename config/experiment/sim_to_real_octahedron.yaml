@@ -6,6 +6,7 @@ defaults:
 
 exp_name: v4-sim-to-real-octahedron
 truss_topology: octahedron:realistic
+observation_bbox_source: connector_centers
 pcgrad: false
 critical_eig_threshold: 0.01
 domain_randomization: true

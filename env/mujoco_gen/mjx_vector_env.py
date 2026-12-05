@@ -22,6 +22,7 @@ from env.mujoco_gen.topology_envs import (
     broken_node_regime_fraction,
     broken_node_regime_slots,
     broken_node_schedule,
+    connector_observation_bbox,
     make_truss_env_config,
     resolve_truss_topology,
 )
@@ -107,6 +108,14 @@ class MjxVectorGraphEnv(gym.Env):
         else:
             self._core = MjxNodeVelocityEnv(truss_config, mjx_impl=mjx_impl)
         self.mj_model = self._core.mujoco_model
+        connector_bbox = connector_observation_bbox(
+            self.mj_model, cfg, truss_config.control_node_observation_source
+        )
+        if connector_bbox is not None:
+            # The MJX core uses this field only to scale observations before JIT compilation.
+            self._core._bbox_dimensions = jnp.asarray(
+                connector_bbox, dtype=self._core._bbox_dimensions.dtype
+            )
         if self._edge_extension_weight:
             bodies, lengths = nominal_edge_lengths(
                 self.mj_model, truss_config.control_node_observation_source

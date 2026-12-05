@@ -117,6 +117,13 @@ sizes, use `padded_mlp`.
   connector ball. Abstract models have no connector balls, so they always use
   physical-node kinematics. Set `physical_node` to use physical-node kinematics
   for realistic models too.
+- `observation_bbox_source=connector_centers` uses the nominal connector-center
+  spans to normalize each position and velocity axis in both MuJoCo and MJX.
+  The box stays fixed for each loaded model, and a nominal observation spans one
+  unit along each axis before training noise is added. The
+  `sim_to_real_octahedron` experiment enables this setting. Use
+  `observation_bbox_source=physical_nodes` (the general default) when evaluating
+  or resuming checkpoints trained with the original physical-node box.
 
 ## Optional graph features
 
