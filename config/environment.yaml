@@ -67,7 +67,8 @@ graph_features:
 num_nodes: 6 # Number of node bodies in the default octahedron XML.
 num_edges: 12 # Number of structural/actuated tendon edges in the default octahedron XML.
 num_actuated_edges: 8 # Number of tendon edges controlled by the policy.
-normalize_observations: true # Whether future wrappers should normalize observation features.
+normalize_observations: true # Divide position and velocity features by the nominal box dimensions.
+observation_bbox_source: physical_nodes # Use connector_centers for realistic connector-ball observations.
 normalize_rewards: true # Normalize training rewards using task-specific discounted-return variance.
 reward_norm_gamma: null # Discount for normalization returns; null uses the SAC training discount.
 reward_norm_epsilon: 1e-8 # Numerical floor added to each task's running return variance.

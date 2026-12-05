@@ -68,6 +68,40 @@ class MjxVectorEnvTest(unittest.TestCase):
             squared_edge_extension(positions, bodies, nominal, np), [0.0, 1.0, 8.0]
         )
 
+    def test_connector_center_box_matches_nominal_positions_in_both_backends(self):
+        cfg = mjx_cfg(
+            truss_topology="octahedron:realistic",
+            observation_bbox_source="connector_centers",
+        )
+        native = MujocoPresetGraphEnv(cfg)
+        mjx = MjxVectorGraphEnv(cfg)
+        try:
+            model = native.mj_model
+            bodies = np.asarray(model.get_control_node_body_ids("connector_ball"))
+            box = np.ptp(model.data.xpos[bodies], axis=0)
+            self.assertFalse(np.allclose(box, model.initial_bounding_box_dimensions))
+            nominal = native._get_obs()["x"]
+            np.testing.assert_allclose(np.ptp(nominal[:, :3], axis=0), 1, atol=1e-6)
+
+            # Both backends add a small reset-time perturbation to the nominal pose.
+            native_obs, _ = native.reset(seed=1)
+            native_spans = np.ptp(model.data.xpos[bodies], axis=0)
+            np.testing.assert_allclose(
+                np.ptp(native_obs["x"][:, :3], axis=0), native_spans / box, atol=1e-6
+            )
+            mjx_obs = mjx.reset_batch()["x"].numpy()
+            positions = np.asarray(mjx._state.data.xpos)[:, bodies]
+            np.testing.assert_allclose(
+                np.ptp(mjx_obs[:, :, :3], axis=1), np.ptp(positions, axis=1) / box, atol=1e-6
+            )
+
+            obs, _, _, _ = mjx.step_batch(torch.zeros(2, *mjx.action_space.shape))
+            velocities = np.asarray(mjx._state.data.cvel)[:, bodies, 3:]
+            np.testing.assert_allclose(obs["x"].numpy()[:, :, 3:], velocities / box, atol=1e-6)
+        finally:
+            native.close()
+            mjx.close()
+
     def test_extension_penalty_uses_matching_geometry_in_native_and_mjx(self):
         cfg = mjx_cfg(truss_topology="octahedron:realistic", edge_extension_weight=2.0)
         native = MujocoPresetGraphEnv(cfg)

@@ -8,6 +8,7 @@ from gymnasium.envs.registration import register, registry
 
 from mujoco_truss_gen import (
     DomainRandomizationConfig,
+    MujocoModel,
     MujocoRelativeObsEnv,
     NodeVelocityController,
     PRESETS,
@@ -32,6 +33,30 @@ def _cfg_get(config, name, default=None):
     if hasattr(config, "get"):
         return config.get(name, default)
     return getattr(config, name, default)
+
+
+def connector_observation_bbox(
+    model: MujocoModel, config: object, observation_source: str
+) -> np.ndarray | None:
+    """Return nominal connector spans when selected, or keep the model's box."""
+    source = _cfg_get(config, "observation_bbox_source", "physical_nodes")
+    if source == "physical_nodes":
+        return None
+    if source != "connector_centers":
+        raise ValueError("observation_bbox_source must be 'physical_nodes' or 'connector_centers'.")
+    if (
+        observation_source != "connector_ball"
+        or not _cfg_get(config, "use_control_graph", False)
+    ):
+        raise ValueError(
+            "observation_bbox_source=connector_centers requires a realistic control graph "
+            "with connector-ball observations."
+        )
+    body_ids = model.get_control_node_body_ids(observation_source)
+    dimensions = np.ptp(model.data.xpos[np.asarray(body_ids, dtype=int)], axis=0)
+    if not np.isfinite(dimensions).all() or np.any(dimensions <= 1e-8):
+        raise ValueError(f"Connector-center box dimensions must be finite and positive: {dimensions}.")
+    return dimensions
 
 
 def _edge_roles_enabled(config) -> bool:
@@ -710,6 +735,9 @@ class MujocoPresetGraphEnv(FirstNonRigidEigenvalueRewardMixin, MujocoRelativeObs
         )
 
     def _on_model_changed(self):
+        self._connector_observation_bbox = connector_observation_bbox(
+            self.mj_model, self.source_config, self.config.control_node_observation_source
+        )
         if self._edge_extension_weight:
             self._edge_extension_bodies, self._nominal_edge_lengths = nominal_edge_lengths(
                 self.mj_model, self.config.control_node_observation_source
@@ -876,7 +904,6 @@ class MujocoPresetGraphEnv(FirstNonRigidEigenvalueRewardMixin, MujocoRelativeObs
         )
 
         normalize_observations = bool(self.config.normalize_observations)
-        bbox_dimensions = self.mj_model.initial_bounding_box_dimensions
         com = np.mean(features[:, :3], axis=0) if features.size else np.zeros(3)
         pos_rel = features[:, :3].copy()
         if pos_rel.size:
@@ -884,6 +911,9 @@ class MujocoPresetGraphEnv(FirstNonRigidEigenvalueRewardMixin, MujocoRelativeObs
             pos_rel[:, 1] -= com[1]
 
         if normalize_observations:
+            bbox_dimensions = self._connector_observation_bbox
+            if bbox_dimensions is None:
+                bbox_dimensions = self.mj_model.initial_bounding_box_dimensions
             pos_rel = pos_rel / bbox_dimensions
             vel_norm = features[:, 3:] / bbox_dimensions
         else:
