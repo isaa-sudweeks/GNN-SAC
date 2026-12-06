@@ -1,5 +1,8 @@
 # @package _global_
 truss_topology: octahedron-hardware:realistic
+control_node_observation_source: connector_ball
+observation_bbox_source: connector_centers
+critical_eig_threshold: 0.015
 # Mean of nine Dec 5 tape readings in inches (627.5 / 9 * 0.0254 m).
 # The realistic generator adds 0.5 m to the roller triangle side via its
 # default 0.288675 m connector rods, giving a 1.77094 m connector-center side.
