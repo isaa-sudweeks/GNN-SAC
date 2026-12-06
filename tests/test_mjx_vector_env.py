@@ -59,6 +59,29 @@ class MjxVectorEnvTest(unittest.TestCase):
         except (ImportError, AttributeError) as exc:
             raise unittest.SkipTest(f"updated mujoco-truss-gen is unavailable: {exc}")
 
+    def test_hardware_octahedron_samples_faces_and_preserves_unreset_worlds(self):
+        cfg = mjx_cfg(truss_topology="octahedron-hardware", randomize_start_face=True, num_envs=16)
+        env = MjxVectorGraphEnv(cfg)
+        try:
+            body_ids = np.unique(env.mj_model.get_control_node_body_ids("connector_ball"))
+            faces = set()
+            for _ in range(4):
+                obs = env.reset_batch()
+                heights = np.asarray(env._state.data.xpos)[:, body_ids, 2]
+                faces.update(tuple(sorted(face)) for face in np.argsort(heights, axis=1)[:, :3])
+                self.assertTrue(torch.isfinite(obs["x"]).all())
+            self.assertEqual(len(faces), 8)
+
+            before = np.asarray(env._state.data.qpos).copy()
+            env.reset_batch([0])
+            after = np.asarray(env._state.data.qpos)
+            self.assertFalse(np.array_equal(before[0], after[0]))
+            np.testing.assert_array_equal(before[1:], after[1:])
+            _, reward, _, _ = env.step_batch(torch.zeros(16, *env.action_space.shape))
+            self.assertTrue(torch.isfinite(reward).all())
+        finally:
+            env.close()
+
     def test_one_sided_edge_extension(self):
         bodies = np.array([[0, 1], [1, 2]])
         nominal = np.array([1.0, 1.0])

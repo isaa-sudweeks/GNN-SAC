@@ -73,6 +73,10 @@ hold the heavier roller assemblies at rest under gravity.
 Policy position and velocity features use connector-ball bodies, normalized
 by the fixed axis spans of those balls in the nominal model pose. The hardware
 model's normalized rigidity cutoff is 0.015 in training and inference.
+Each reset samples one of the eight triangular support faces uniformly by
+rotating the whole truss. The node labels, actuator routing and nominal
+normalization box are fixed. Training also samples yaw independently.
+Use `randomize_start_face=false` for the original support face.
 
 To inspect the same model with an existing V4 checkpoint in native MuJoCo,
 use the matching inference config. On macOS, use `mjpython` for the viewer.

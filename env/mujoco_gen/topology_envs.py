@@ -24,6 +24,7 @@ from mujoco_truss_gen import (
 
 from env.mujoco_gen.edge_extension_reward import edge_extension_weight, nominal_edge_lengths
 from env.mujoco_gen.rigidity_reward import FirstNonRigidEigenvalueRewardMixin
+from env.mujoco_gen.start_faces import octahedron_face_poses
 
 
 HARDWARE_OCTAHEDRON = "octahedron-hardware"
@@ -767,6 +768,9 @@ class MujocoPresetGraphEnv(FirstNonRigidEigenvalueRewardMixin, MujocoRelativeObs
         self._connector_observation_bbox = connector_observation_bbox(
             self.mj_model, self.source_config, self.config.control_node_observation_source
         )
+        if _cfg_get(self.source_config, "randomize_start_face", False):
+            self._nominal_face_reset_qpos = self.mj_model.init_qpos
+            self._start_faces, self._start_face_qpos = octahedron_face_poses(self.mj_model)
         if self._edge_extension_weight:
             self._edge_extension_bodies, self._nominal_edge_lengths = nominal_edge_lengths(
                 self.mj_model, self.config.control_node_observation_source
@@ -912,10 +916,22 @@ class MujocoPresetGraphEnv(FirstNonRigidEigenvalueRewardMixin, MujocoRelativeObs
         info["broken_node_mask"] = self._broken_node_mask.copy()
         info["broken_node_count"] = int(self._broken_node_mask.sum())
 
+    def _randomize_domain(self):
+        info = super()._randomize_domain()
+        if _cfg_get(self.source_config, "randomize_start_face", False):
+            index = int(self.np_random.integers(len(self._start_faces)))
+            self.mj_model.init_qpos = self._start_face_qpos[index]
+            info["initial_support_face"] = self._start_faces[index]
+        return info
+
     def reset(self, seed=None, options=None):
         if seed is None and not self._has_reset:
             seed = self._initial_reset_seed
-        _, info = super().reset(seed=seed, options=options)
+        try:
+            _, info = super().reset(seed=seed, options=options)
+        finally:
+            if _cfg_get(self.source_config, "randomize_start_face", False):
+                self.mj_model.init_qpos = self._nominal_face_reset_qpos
         self._has_reset = True
         self._sample_broken_nodes()
         domain_info = info.setdefault("domain_randomization", {})

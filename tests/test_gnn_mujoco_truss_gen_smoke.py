@@ -123,6 +123,18 @@ class GNNMujocoTrussGenSmokeTest(unittest.TestCase):
 
         env = MujocoPresetGraphEnv(inference)
         try:
+            faces = set()
+            body_ids = np.unique(env.mj_model.get_control_node_body_ids("connector_ball"))
+            for seed in range(48):
+                _, info = env.reset(seed=seed)
+                face = info["domain_randomization"]["initial_support_face"]
+                lowest = body_ids[np.argsort(env.mj_model.data.xpos[body_ids, 2])[:3]]
+                self.assertEqual(set(face), {
+                    env.mj_model.model.body(int(body)).name.removeprefix("connector_ball_")
+                    for body in lowest
+                })
+                faces.add(face)
+            self.assertEqual(len(faces), 8)
             observation, _ = env.reset(seed=1)
             self.assertEqual(int(np.count_nonzero(observation["action_mask"])), 8)
             zero_command = np.zeros(env.action_space.shape)

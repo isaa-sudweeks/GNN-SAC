@@ -97,8 +97,13 @@ class MjxVectorGraphEnv(gym.Env):
                 "mujoco_backend=mujoco for model-level randomization."
             )
         mjx_impl = str(getattr(cfg, "mjx_impl", "jax")).lower()
+        mjx_env_type = MjxNodeVelocityEnv
+        if bool(getattr(cfg, "randomize_start_face", False)):
+            from env.mujoco_gen.mjx_face_reset import MjxFaceResetEnv
+
+            mjx_env_type = MjxFaceResetEnv
         if mjx_impl == "warp":
-            self._core = MjxNodeVelocityEnv(
+            self._core = mjx_env_type(
                 truss_config,
                 mjx_impl=mjx_impl,
                 warp_graph_mode=str(getattr(cfg, "warp_graph_mode", "warp_staged")).lower(),
@@ -106,7 +111,7 @@ class MjxVectorGraphEnv(gym.Env):
                 warp_njmax=self._optional_positive_int(cfg, "warp_njmax"),
             )
         else:
-            self._core = MjxNodeVelocityEnv(truss_config, mjx_impl=mjx_impl)
+            self._core = mjx_env_type(truss_config, mjx_impl=mjx_impl)
         self.mj_model = self._core.mujoco_model
         connector_bbox = connector_observation_bbox(
             self.mj_model, cfg, truss_config.control_node_observation_source

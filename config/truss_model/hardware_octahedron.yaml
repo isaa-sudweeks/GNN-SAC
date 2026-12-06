@@ -1,5 +1,6 @@
 # @package _global_
 truss_topology: octahedron-hardware:realistic
+randomize_start_face: true
 control_node_observation_source: connector_ball
 observation_bbox_source: connector_centers
 critical_eig_threshold: 0.015
