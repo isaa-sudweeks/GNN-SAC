@@ -13,11 +13,13 @@ for path in (ROOT, SAC_ROOT):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
+from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 from torch_geometric.data import Data
 from mujoco_truss_gen import (
     DomainRandomizationConfig,
     PRESETS,
+    MujocoModel,
     TrussPhysicalParameters,
     get_node_features,
 )
@@ -36,6 +38,7 @@ from env.mujoco_gen.topology_envs import (
 )
 from gnn_sac import GNNSAC
 from padded_mlp_sac import PaddedMLPSAC
+from sim_to_real_io import load_triangle_graph_definition
 from trainer.online_trainer import OnlineTrainer
 
 
@@ -89,6 +92,49 @@ def graph_test_cfg(**overrides):
 
 
 class GNNMujocoTrussGenSmokeTest(unittest.TestCase):
+    def test_hardware_octahedron_compiles_with_measured_geometry_and_routing(self):
+        config_dir = ROOT / "config"
+        hardware = load_triangle_graph_definition(config_dir / "tracker_maps" / "robot_def.json")
+        with initialize_config_dir(config_dir=str(config_dir), version_base=None):
+            training = compose(config_name="config", overrides=["+experiment=sim_to_real_hardware"])
+            inference = compose(config_name="inference/gnn_hardware_octahedron")
+
+        training_env_config = make_truss_env_config(training)
+        inference_env_config = make_truss_env_config(inference)
+        self.assertIsNone(training_env_config.domain_randomization.model_factory)
+        for config in (training_env_config, inference_env_config):
+            model = MujocoModel(config.model_source)
+            graph = model.control_graph
+            self.assertEqual(tuple(graph.control_node_names), hardware.control_node_names)
+            self.assertEqual(tuple(graph.passive_control_node_names), hardware.passive_control_node_names)
+            self.assertEqual(
+                tuple((edge.from_node, edge.to_node) for edge in graph.actuator_edges),
+                hardware.actuator_edges,
+            )
+            self.assertEqual(len(model.external_actuator_ids), 8)
+            positions = model.get_control_node_position_dict("connector_ball")
+            lengths = [np.linalg.norm(positions[a] - positions[b])
+                       for a, b, kind in hardware.edges if kind == "tube"]
+            self.assertEqual(len(lengths), 12)
+            np.testing.assert_allclose(lengths, 627.5 / 9 * 0.0254, atol=2e-4)
+            for name in hardware.control_node_names:
+                expected_mass = 1.0 if name in hardware.passive_control_node_names else 1.98
+                self.assertAlmostEqual(model.model.body_mass[model.node_body_ids[name]], expected_mass)
+
+        env = MujocoPresetGraphEnv(inference)
+        try:
+            observation, _ = env.reset(seed=1)
+            self.assertEqual(int(np.count_nonzero(observation["action_mask"])), 8)
+            zero_command = np.zeros(env.action_space.shape)
+            for _ in range(30):
+                observation, _, terminated, truncated, _ = env.step(zero_command)
+                self.assertFalse(terminated or truncated)
+                self.assertTrue(np.isfinite(observation["x"]).all())
+            velocities = env.mj_model.get_control_node_velocity_linear_dict("connector_ball")
+            self.assertLess(np.linalg.norm(list(velocities.values()), axis=1).max(), 0.01)
+        finally:
+            env.close()
+
     def test_broken_nodes_configuration_validation_and_master_gating(self):
         enabled = {
             "enabled": True,

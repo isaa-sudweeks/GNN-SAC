@@ -1,0 +1,11 @@
+# @package _global_
+defaults:
+  - sim_to_real_octahedron
+  - /truss_model: hardware_octahedron
+  - _self_
+
+exp_name: sim-to-real-hardware-octahedron
+domain_randomization_params:
+  hinge_position_kp:
+    min: 28.0
+    max: 32.0

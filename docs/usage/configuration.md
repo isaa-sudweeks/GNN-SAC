@@ -58,6 +58,28 @@ Valid names come from `mujoco_truss_gen.PRESETS`. They include `octahedron`,
 `tetrahedron`, `icosahedron`, and `solar_array`, plus the enumerated Henneberg
 and Usevitch families.
 
+Use `+experiment=sim_to_real_hardware` to select the hardware octahedron in
+training. This uses the triangle order and passive roller assignments from
+`config/tracker_maps/robot_def.json`, with eight active and four passive
+rollers. The nominal connector-center side is 69.72 in (1.771 m), the
+mean of the nine December 5 tape readings interpreted in inches. The roller
+masses are 1.98 kg active and 1.00 kg passive, from Table I of
+*Isoperimetric Robot for Lunar Environment*. The model uses the existing
+simulator values for connector and rod masses. The angle-bisector hinge
+position gain is 30 for deterministic inference and sampled from 28 to 32
+in training. The hardware configuration also increases hinge and tendon
+damping and tendon position gain. These are simulator settings tuned to
+hold the heavier roller assemblies at rest under gravity.
+
+To inspect the same model with an existing V4 checkpoint in native MuJoCo,
+use the matching inference config. On macOS, use `mjpython` for the viewer.
+
+```bash
+uv run --frozen mjpython sac/gnn_infer.py \
+  --config-name inference/gnn_hardware_octahedron \
+  model=/path/to/latest.agent.pt device=cpu visualize=true
+```
+
 **One topology:**
 
 ```yaml

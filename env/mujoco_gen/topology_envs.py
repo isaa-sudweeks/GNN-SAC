@@ -1,5 +1,6 @@
 import copy
 from dataclasses import fields
+from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -18,10 +19,17 @@ from mujoco_truss_gen import (
     get_edge_types,
     get_mujoco_spec,
     get_node_features,
+    get_preset_definition,
 )
 
 from env.mujoco_gen.edge_extension_reward import edge_extension_weight, nominal_edge_lengths
 from env.mujoco_gen.rigidity_reward import FirstNonRigidEigenvalueRewardMixin
+
+
+HARDWARE_OCTAHEDRON = "octahedron-hardware"
+HARDWARE_DEFINITION = (
+    Path(__file__).resolve().parents[2] / "config" / "tracker_maps" / "robot_def.json"
+)
 
 
 def _safe_register(env_id, entry_point):
@@ -497,7 +505,24 @@ def _copy_config_with(config, **updates):
 
 
 def available_truss_topologies():
-    return tuple(sorted(PRESETS))
+    return tuple(sorted((*PRESETS, HARDWARE_OCTAHEDRON)))
+
+
+def _build_truss_spec(topology, realistic, scale, physical_params):
+    if topology == HARDWARE_OCTAHEDRON:
+        from sim_to_real_io import load_triangle_graph_definition
+
+        hardware = load_triangle_graph_definition(HARDWARE_DEFINITION)
+        nodes, _ = get_preset_definition("octahedron", scale=scale)
+        # The hardware's opposite pairs are 1–5, 2–6 and 3–4. Exchange
+        # the two upper vertices while keeping the same ground face.
+        nodes["node_5"], nodes["node_6"] = nodes["node_6"], nodes["node_5"]
+        return get_mujoco_spec(
+            nodes, hardware.triangle_dict, realistic=True, physical_params=physical_params
+        )
+    return get_mujoco_spec(
+        topology, realistic=realistic, scale=scale, physical_params=physical_params
+    )
 
 
 def parse_truss_topology_spec(topology_spec):
@@ -528,16 +553,20 @@ def resolve_truss_topology(config):
     topology, _ = parse_truss_topology_spec(
         _cfg_get(config, "truss_topology", _cfg_get(config, "topology_id", "octahedron"))
     )
-    if topology not in PRESETS:
+    if topology not in available_truss_topologies():
         known = ", ".join(available_truss_topologies())
-        raise ValueError(f"Unknown truss topology '{topology}'. Known mujoco-truss-gen presets: {known}")
+        raise ValueError(f"Unknown truss topology '{topology}'. Known topologies: {known}")
     return topology
 
 
 def resolve_truss_realistic(config):
-    _, topology_realistic = parse_truss_topology_spec(
+    topology, topology_realistic = parse_truss_topology_spec(
         _cfg_get(config, "truss_topology", _cfg_get(config, "topology_id", "octahedron"))
     )
+    if topology == HARDWARE_OCTAHEDRON:
+        if topology_realistic is False:
+            raise ValueError(f"{HARDWARE_OCTAHEDRON} requires the realistic model.")
+        return True
     if topology_realistic is not None:
         return topology_realistic
     return bool(_cfg_get(config, "truss_realistic", False))
@@ -598,7 +627,7 @@ def _domain_randomization(config, topology, realistic):
             config,
             overrides=_randomized_physical_parameter_overrides(config, rng),
         )
-        return get_mujoco_spec(topology, realistic=realistic, scale=scale, physical_params=physical_params)
+        return _build_truss_spec(topology, realistic, scale, physical_params)
 
     randomization_kwargs["model_factory"] = randomized_model
     return DomainRandomizationConfig(**randomization_kwargs)
@@ -628,7 +657,7 @@ def make_truss_env_config(config, *, model_source=None):
     if control_node_observation_source == "connector_ball" and not realistic:
         control_node_observation_source = "physical_node"
     if model_source is None:
-        model_source = get_mujoco_spec(
+        model_source = _build_truss_spec(
             topology,
             realistic=realistic,
             scale=_fixed_model_scale(config),

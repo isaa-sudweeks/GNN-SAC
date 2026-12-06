@@ -1,0 +1,16 @@
+# @package _global_
+truss_topology: octahedron-hardware:realistic
+# Mean of nine Dec 5 tape readings in inches (627.5 / 9 * 0.0254 m).
+# The realistic generator adds 0.5 m to the roller triangle side via its
+# default 0.288675 m connector rods, giving a 1.77094 m connector-center side.
+scale: 1.2709444444444444
+physical_parameters:
+  # Final-design roller unit masses from Table I, Isoperimetric Robot for Lunar Environment.
+  active_node_mass: 1.98
+  passive_node_mass: 1.0
+  # The lighter preset's bisector servo cannot hold the heavier rollers at rest.
+  hinge_position_kp: 30.0
+  hinge_damping: 3.0
+  # Tendon position gain and the nominal mass used to compute tendon damping.
+  realistic_actuator_kp: 3000.0
+  realistic_actuator_nominal_mass: 1.98
